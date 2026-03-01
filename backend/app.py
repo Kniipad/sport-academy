@@ -2,11 +2,22 @@ from flask import Flask, request, jsonify
 from extensions import db
 from models.player import Player
 from flask_cors import CORS
+from models import Coach
+from models.payment import Payment
+from routes.admin import admin_bp
+from routes.student import student_bp
+from models.attendance import Attendance
+
 app = Flask(__name__)
 app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///sports.db"
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
+
+
 CORS(app) 
 db.init_app(app) 
+app.register_blueprint(admin_bp)
+app.register_blueprint(student_bp) 
+
 users = [
     {
         "id": 1,
@@ -16,6 +27,7 @@ users = [
         "role": "admin"
     }
 ]
+
 
 @app.route("/")
 def home():
@@ -47,7 +59,11 @@ def login():
         return jsonify({"message": "Email and password required"}), 400
         # ตรวจสอบ user
     for user in users:
-        if user["email"] == email and user["password"] == password:
+        print("Comparing with:", user["email"], user["password"])
+        print("Input:", email, password)
+
+        if user["email"].strip() == email.strip() and user["password"].strip() == password.strip():
+            print("MATCH FOUND")
             return jsonify({
                 "message": "Login successful",
                 "user": {
@@ -57,6 +73,7 @@ def login():
                 }
             }), 200
 
+    print("NO MATCH")
     return jsonify({"message": "Invalid email or password"}), 401
 
 @app.route("/login", methods=["GET"])
@@ -76,11 +93,10 @@ def register():
     role = data.get("role")
     sports = data.get("sports")
 
-    # ✅ เช็คข้อมูลจำเป็น
+
     if not name or not email or not password or not dob:
         return jsonify({"message": "Missing required fields"}), 400
 
-    # ✅ เช็ค email ซ้ำ
     for user in users:
         if user["email"] == email:
             return jsonify({"message": "Email already exists"}), 400
@@ -89,7 +105,7 @@ def register():
         "id": len(users) + 1,
         "name": name,
         "email": email,
-        "password": password,  # ⚠️ ของจริงควร hash
+        "password": password,  
         "dob": dob,
         "phone": phone,
         "role": role,
@@ -101,22 +117,6 @@ def register():
     print("New user:", new_user)
 
     return jsonify({"message": "User registered successfully"}), 201
-
-@app.route("/admin", methods=["GET"])
-def admin_dashboard():
-    return jsonify({"message": "Welcome Admin"}), 200
-
-@app.route("/admin", methods=["POST"])
-def admin_dashboard_post():
-    data = request.json
-    email = data.get("email")
-
-    for user in users:
-        if user["email"] == email and user["role"] == "admin":
-            return jsonify({"message": "Welcome Admin"}), 200
-
-    return jsonify({"message": "Unauthorized"}), 403
-
 
 
 if __name__ == "__main__":
