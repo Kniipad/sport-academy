@@ -1,32 +1,31 @@
-from flask import Flask, request, jsonify
+from flask import Flask, request, jsonify 
 from extensions import db
 from models.player import Player
 from flask_cors import CORS
+from models.users import User
 from models import Coach
 from models.payment import Payment
 from routes.admin import admin_bp
 from routes.student import student_bp
 from models.attendance import Attendance
+from routes.coach import coach_bp
+from werkzeug.security import generate_password_hash, check_password_hash
+
 
 app = Flask(__name__)
 app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///sports.db"
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 
 
-CORS(app) 
-db.init_app(app) 
-app.register_blueprint(admin_bp)
-app.register_blueprint(student_bp) 
 
-users = [
-    {
-        "id": 1,
-        "name": "Admin",
-        "email": "admin@sports.com",
-        "password": "admin123",
-        "role": "admin"
-    }
-]
+CORS(app)
+db.init_app(app) 
+app.register_blueprint(admin_bp , url_prefix="/admin")
+app.register_blueprint(student_bp , url_prefix="/student") 
+app.register_blueprint(coach_bp, url_prefix="/coach")
+
+# Mock users list removed - using Database instead
+
 
 
 @app.route("/")
@@ -57,23 +56,30 @@ def login():
 
     if not email or not password:
         return jsonify({"message": "Email and password required"}), 400
-        # ตรวจสอบ user
-    for user in users:
-        print("Comparing with:", user["email"], user["password"])
-        print("Input:", email, password)
 
-        if user["email"].strip() == email.strip() and user["password"].strip() == password.strip():
-            print("MATCH FOUND")
-            return jsonify({
-                "message": "Login successful",
-                "user": {
-                    "id": user["id"],
-                    "email": user["email"],
-                    "role": user["role"]
-                }
-            }), 200
+    user = User.query.filter_by(email=email).first()
 
-    print("NO MATCH")
+    if user and check_password_hash(user.password_hash, password):
+        return jsonify({
+            "message": "Login successful",
+            "user": {
+                "id": user.id,
+                "email": user.email,
+                "role": user.role
+            }
+        }), 200
+
+    # Hardcoded admin check for convenience if DB is empty or for initial setup
+    if email == "admin@sports.com" and password == "admin123":
+        return jsonify({
+            "message": "Login successful",
+            "user": {
+                "id": 0,
+                "email": "admin@sports.com",
+                "role": "admin"
+            }
+        }), 200
+
     return jsonify({"message": "Invalid email or password"}), 401
 
 @app.route("/login", methods=["GET"])
@@ -93,28 +99,25 @@ def register():
     role = data.get("role")
     sports = data.get("sports")
 
-
     if not name or not email or not password or not dob:
         return jsonify({"message": "Missing required fields"}), 400
 
-    for user in users:
-        if user["email"] == email:
-            return jsonify({"message": "Email already exists"}), 400
+    existing_user = User.query.filter_by(email=email).first()
+    if existing_user:
+        return jsonify({"message": "Email already exists"}), 400
 
-    new_user = {
-        "id": len(users) + 1,
-        "name": name,
-        "email": email,
-        "password": password,  
-        "dob": dob,
-        "phone": phone,
-        "role": role,
-        "sports": sports,
-    }
+    new_user = User(
+        name=name,
+        email=email,
+        password_hash=generate_password_hash(password),
+        dob=dob,
+        phone=phone,
+        role=role,
+        status="active"
+    )
 
-    users.append(new_user)
-
-    print("New user:", new_user)
+    db.session.add(new_user)
+    db.session.commit()
 
     return jsonify({"message": "User registered successfully"}), 201
 

@@ -4,11 +4,11 @@ from models.course import Course
 from models.payment import Payment
 from models.attendance import Attendance
 from datetime import datetime
-
+from models.notification import Notification
 
 student_bp = Blueprint("student", __name__, url_prefix="/student")
 
-@student_bp.route("/", methods=["GET"])
+@student_bp.route("/", methods=["GET"], strict_slashes=False)
 def get_student_courses():
     return jsonify([
         {
@@ -56,7 +56,7 @@ def get_course_detail(id):
     })
     
     
-@student_bp.route("/payments", methods=["POST"])
+@student_bp.route("/payment", methods=["POST"])
 def create_payment():
     course_id = request.form.get("course_id")
     transaction_ref = request.form.get("transaction_ref")
@@ -85,18 +85,21 @@ def create_payment():
         "payment_id": payment.id
     }), 201
 
-@student_bp.route("/payments", methods=["GET"])
+@student_bp.route("/payment", methods=["GET"])
 def get_payments():
-    payments = [
-        {
-            "id": 1,
-            "course": "Badminton",
-            "amount": 3500,
-            "status": "pending"
-        }
-    ]
+    # In a real app, we would filter by student_id
+    # student_id = request.args.get("student_id")
+    payments_list = Payment.query.all()
 
-    return jsonify(payments)
+    return jsonify([
+        {
+            "id": p.id,
+            "course": p.course_title,
+            "amount": p.amount,
+            "status": p.status
+        }
+        for p in payments_list
+    ])
 
 
 @student_bp.route("/attendance", methods=["GET"])
@@ -150,5 +153,22 @@ def create_attendance():
         "id": attendance.id
     }, 201
     
+@student_bp.route("/notifications", methods=["GET"])
+def get_notifications():
+    student_id = request.args.get("student_id")
 
+    notifications = Notification.query.filter_by(
+        student_id=student_id
+    ).all()
 
+    return jsonify([
+        {
+            "id": n.id,
+            "type": n.type,
+            "title": n.title,
+            "message": n.message,
+            "date": n.date.strftime("%Y-%m-%d"),
+            "read": n.read
+        }
+        for n in notifications
+    ])

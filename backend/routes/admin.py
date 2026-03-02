@@ -2,47 +2,8 @@ from flask import Blueprint, jsonify, request
 from extensions import db
 from models.users import User
 from models.coach import Coach
-
-
-courses = [
-    {"id": 1, "name": "Football Basic"},
-    {"id": 2, "name": "Basketball Advance"},
-]
-
-
-coaches = [
-    {
-        "id": 1,
-        "name": "Coach A",
-        "email": "coachA@mail.com",
-        "expertise": ["Badminton"],
-        "status": "active",
-        "totalCourses": 3,
-    }
-]
-
-payments = [
-    {
-        "id": 1,
-        "name": "Ninee",
-        "course": "Badminton",
-        "amount": 4900,
-        "slipUrl": "/slip.jpg",
-        "status": "pending",
-        "approvedAt": None
-    },
-    {
-        "id": 2,
-        "name": "Nannam",
-        "course": "Football",
-        "amount": 3500,
-        "slipUrl": "/slip.jpg",
-        "status": "pending",
-        "approvedAt": None
-    }
-]
-
-finance_items = []
+from models.payment import Payment
+from models.course import Course
 
 admin_bp = Blueprint("admin", __name__, url_prefix="/admin")
 
@@ -57,16 +18,16 @@ def admin_required():
 def get_users():
     if not admin_required():
         return jsonify({"message": "Unauthorized"}), 403
-    users = User.query.all()
+    users_list = User.query.all()
     return jsonify([
         {
-            "id": user["id"],
-            "name": user["name"],
-            "email": user["email"],
-            "role": user["role"],
-            "status": "active"
+            "id": user.id,
+            "name": user.name,
+            "email": user.email,
+            "role": user.role,
+            "status": user.status
         }
-        for user in users
+        for user in users_list
     ])
 @admin_bp.route("/users", methods=["POST"])
 def create_user():
@@ -104,42 +65,55 @@ def create_user():
 # ===============================
 # Dashboard
 # ===============================
-@admin_bp.route("/", methods=["GET"])
+@admin_bp.route("/", methods=["GET"], strict_slashes=False)
 def admin_dashboard():
     return jsonify({
         "message": "Welcome to Admin Dashboard"
     })
 
 
-# ===============================
-# Courses
-# ===============================
-# -------- GET ALL COURSES --------
+
+
+# -------- GET COURSES --------
 @admin_bp.route("/course", methods=["GET"])
 def get_courses():
-    return jsonify(courses)
+    courses = Course.query.all()
+
+    return jsonify([
+        {
+            "id": c.id,
+            "name": c.title,
+            "price": c.price,
+            "description": c.description
+        }
+        for c in courses
+    ])
 
 # -------- ADD COURSE --------
 @admin_bp.route("/course", methods=["POST"])
 def add_course():
     data = request.json
 
-    new_course = {
-        "id": len(courses) + 1,
-        "name": data.get("name")
-    }
+    new_course = Course(
+        title=data.get("name"),
+        price=data.get("price", 0),
+        description=data.get("description", "")
+    )
 
-    courses.append(new_course)
+    db.session.add(new_course)
+    db.session.commit()
 
-    return jsonify(new_course), 201
+    return jsonify({"id": new_course.id, "name": new_course.title}), 201
 
 # -------- DELETE COURSE --------
 @admin_bp.route("/course/<int:id>", methods=["DELETE"])
 def delete_course(id):
-    global courses
-    courses = [c for c in courses if c["id"] != id]
-
-    return jsonify({"message": "Deleted successfully"})
+    course = Course.query.get(id)
+    if course:
+        db.session.delete(course)
+        db.session.commit()
+        return jsonify({"message": "Deleted successfully"})
+    return jsonify({"error": "Course not found"}), 404
 
 
 # ===============================
@@ -148,7 +122,18 @@ def delete_course(id):
 # -------- GET ALL COACHES --------
 @admin_bp.route("/coach", methods=["GET"])
 def get_coaches():
-    return jsonify(coaches)
+    coaches_list = Coach.query.all()
+    return jsonify([
+        {
+            "id": c.id,
+            "name": c.name,
+            "email": c.email,
+            "expertise": c.expertise,
+            "status": c.status,
+            "totalCourses": c.total_courses
+        }
+        for c in coaches_list
+    ])
 
 
 # -------- ADD COACH --------
@@ -156,17 +141,21 @@ def get_coaches():
 def add_coach():
     data = request.json
 
-    new_coach = {
-        "id": len(coaches) + 1,
-        "name": data.get("name"),
-        "email": data.get("email"),
-        "expertise": data.get("expertise", []),
-        "status": "active",
-        "totalCourses": 0,
-    }
+    new_coach = Coach(
+        name=data.get("name"),
+        email=data.get("email"),
+        expertise=data.get("expertise"),
+        status="active"
+    )
 
-    coaches.append(new_coach)
-    return jsonify(new_coach), 201
+    db.session.add(new_coach)
+    db.session.commit()
+    
+    return jsonify({
+        "id": new_coach.id,
+        "name": new_coach.name,
+        "email": new_coach.email
+    }), 201
 
 
 # ===============================
@@ -175,29 +164,30 @@ def add_coach():
 # -------- GET ALL PAYMENTS --------
 @admin_bp.route("/payment", methods=["GET"])
 def get_payments():
-    return jsonify(payments)
+    payments_list = Payment.query.all()
+    return jsonify([
+        {
+            "id": p.id,
+            "course": p.course_title,
+            "amount": p.amount,
+            "status": p.status,
+            "createdAt": p.created_at.isoformat() if p.created_at else None
+        }
+        for p in payments_list
+    ])
 
 
 # -------- APPROVE PAYMENT --------
 @admin_bp.route("/payment/<int:id>/approve", methods=["PUT"])
 def approve_payment(id):
-    from datetime import datetime
+    payment = Payment.query.get(id)
+    if not payment:
+        return jsonify({"error": "Payment not found"}), 404
 
-    for p in payments:
-        if p["id"] == id:
-            p["status"] = "approved"
-            p["approvedAt"] = datetime.now().isoformat()
+    payment.status = "approved"
+    db.session.commit()
 
-            # auto add revenue
-            finance_items.append({
-                "id": len(finance_items) + 1,
-                "date": datetime.now().strftime("%Y-%m-%d"),
-                "name": "Course Payment",
-                "description": p["course"],
-                "amount": p["amount"],
-                "type": "revenue"
-            })
-
-            return jsonify(p)
-
-    return jsonify({"error": "Payment not found"}), 404
+    return jsonify({
+        "id": payment.id,
+        "status": payment.status
+    })
